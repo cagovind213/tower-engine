@@ -1,0 +1,50 @@
+# TOWER · ENGINE site — built ONCE (and on deliberate pin bumps only).
+# Serves only the pinned, verified engine. Your main repo never sees this.
+# PIN LAW: exact versions + SHA-512; any byte off = the build refuses.
+name: build-engine
+on:
+  workflow_dispatch: {}
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir _site
+      - name: Engine cache (skip downloads after first build)
+        id: ecache
+        uses: actions/cache@v4
+        with:
+          path: |
+            x2t.zip
+            oe.zip
+          key: engine-x2t-v7.3+1-editor-v9.2.0.119+5
+      - name: Fetch pinned x2t (v7.3+1)
+        run: |
+          [ -f x2t.zip ] || curl -sL "https://github.com/cryptpad/onlyoffice-x2t-wasm/releases/download/v7.3%2B1/x2t.zip" -o x2t.zip
+          echo "ab0c05b0e4c81071acea83f0c6a8e75f5870c360ec4abc4af09105dd9b52264af9711ec0b7020e87095193ac9b6e20305e446f2321a541f743626a598e5318c1  x2t.zip" | sha512sum -c
+          mkdir -p _site/x2t && unzip -q x2t.zip -d _site/x2t
+      - name: Fetch pinned editor (v9.2.0.119+5)
+        run: |
+          [ -f oe.zip ] || curl -sL "https://github.com/cryptpad/onlyoffice-editor/releases/download/v9.2.0.119%2B5/onlyoffice-editor.zip" -o oe.zip
+          echo "1f1184fb04cf72a7eb2a49a9740074b5419486c79e1fd713e1f8c09b8594a826050ae941fed6ac6a96807ba73cc751d7c807bd7e6b73de9e4f8e74cd5ed04cfa  oe.zip" | sha512sum -c
+          mkdir -p _site/editor && unzip -q oe.zip -d _site/editor
+      - name: Strip engine to Pages weight
+        run: |
+          cd _site/editor
+          rm -rf dictionaries
+          find . -name "*.br" -delete
+          find . -name "*.map" -delete
+          rm -rf web-apps/apps/*/main/resources/help web-apps/apps/common/main/resources/help
+          : > document_editor_service_worker.js
+          du -sh .
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: ${{ steps.deployment.outputs.page_url }} }
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
